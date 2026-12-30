@@ -20,7 +20,11 @@ Requires JDK 21 for Gradle, JDK 17 for compilation, and the Android 37 SDK/build
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
-The debug APK is at `app/build/outputs/apk/debug/app-debug.apk`. Do not use the development signing key as a production release key. For ongoing Droid-ify distribution, sign all release versions with the same securely retained release key.
+The debug APK is at `app/build/outputs/apk/debug/app-debug.apk`. Do not use the development signing key as a production release key. For ongoing distribution, the signed release workflow uses a permanent encrypted GitHub Actions secret and validates the certificate and application ID before publishing. Do not expose the release key.
+
+To publish the next official release: increase `versionCode` and `versionName` in `app/build.gradle.kts`, commit to master, then run **Actions → Signed Android release → Run workflow** with the matching tag (for example, `v1.0.0`). The workflow refuses to overwrite existing releases and publishes the signed APK plus SHA-256 checksum. Never replace the signing key for ordinary updates.
+
+A previously installed debug APK must be backed up and uninstalled before installing the first official signed release. The original Birday app can remain installed separately.
 
 ## Manual verification on an Android device
 

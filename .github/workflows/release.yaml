@@ -1,0 +1,100 @@
+name: Signed Android release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag matching versionName (e.g. v1.0.0)"
+        required: true
+        default: v1.0.0
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: birday-hd-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.repository == 'Roga-666/Birday-HD' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Check release version
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts)
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$RELEASE_TAG" = "v$version"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Refusing to overwrite an existing release."
+            exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Refusing to use an existing tag."
+            exit 1
+          fi
+          echo "RELEASE_VERSION=$version" >> "$GITHUB_ENV"
+      - name: Set up Java 17 and 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: |
+            17
+            21
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - name: Build optimized unsigned APK
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :app:assembleRelease -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64
+      - name: Sign and validate APK
+        env:
+          SIGNING_SECRET: ${{ secrets.BIRDAY_HD_SIGNING }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keys=$(mktemp -d)
+          trap 'rm -rf "$keys"' EXIT
+          export SIGNING_DIR="$keys"
+          python3 - <<'PY'
+          import base64, json, os, pathlib
+          secret = json.loads(os.environ["SIGNING_SECRET"])
+          directory = pathlib.Path(os.environ["SIGNING_DIR"])
+          (directory / "key.p12").write_bytes(base64.b64decode(secret["keystore"], validate=True))
+          (directory / "password.txt").write_text(secret["password"] + "\n")
+          PY
+          tool_dir=$(dirname "$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)")
+          test -x "$tool_dir/apksigner"
+          mkdir -p release
+          "$tool_dir/zipalign" -P 16 -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$keys/aligned.apk"
+          apk="release/Birday-HD-${RELEASE_VERSION}.apk"
+          "$tool_dir/apksigner" sign --ks "$keys/key.p12" --ks-type PKCS12 --ks-key-alias birday-hd --ks-pass "file:$keys/password.txt" --key-pass "file:$keys/password.txt" --out "$apk" "$keys/aligned.apk"
+          "$tool_dir/apksigner" verify --verbose --print-certs "$apk" | tee "$keys/verify.txt"
+          grep -qi '201bbffc83ba35e4dde224f1ff7b4a4e676d687d7ce8263e1cc22f6a70690da8' "$keys/verify.txt"
+          "$tool_dir/aapt" dump badging "$apk" > "$keys/package.txt"
+          grep -F "name='com.roga.birdayhd'" "$keys/package.txt"
+          grep -F "versionName='$RELEASE_VERSION'" "$keys/package.txt"
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          apk="release/Birday-HD-${RELEASE_VERSION}.apk"
+          sha256sum "$apk" | sed 's#  release/#  #' > release/SHA256SUMS.txt
+          gh release create "$RELEASE_TAG" "$apk" release/SHA256SUMS.txt --target "$GITHUB_SHA" \
+            --title "Birday HD ${RELEASE_VERSION}" \
+            --notes "Permanently signed APK for com.roga.birdayhd. See README-HD.md for changes, permission requirements, setup and testing. Back up and uninstall any earlier debug-signed Birday HD build before installing this release; subsequent official releases use the same signing key."
