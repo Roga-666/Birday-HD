@@ -6,6 +6,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.net.Uri
+import android.graphics.BitmapFactory
+import androidx.work.workDataOf
+import com.minar.birday.model.EventCode
+import com.minar.birday.persistence.ContactSync
+import com.minar.birday.persistence.readContactPhoto
 import androidx.annotation.DrawableRes
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
@@ -43,6 +49,9 @@ import java.time.temporal.ChronoUnit
 private const val MILESTONE_ID_GROUPED = 1000
 private const val MILESTONE_ID_SINGLE = 2000
 private const val USER_BIRTHDAY_ID = 999
+const val RESEND_TODAY_KEY = "resend_today"
+const val RESEND_COUNT_KEY = "resend_count"
+const val RESEND_BLOCKED_KEY = "resend_blocked"
 
 // The animated icons flicker in the status bar, a platform bug (#443), so for now the icon stands
 // still. The animated ones stay for an option of their own, still ruled by the loop setting
@@ -59,6 +68,12 @@ private fun smallIcon(angryBird: Boolean, disableAnimations: Boolean) = when {
 class EventWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
     override fun doWork(): Result {
         val appContext = applicationContext
+        val resendToday = inputData.getBoolean(RESEND_TODAY_KEY, false)
+        if (resendToday && !NotificationManagerCompat.from(appContext).areNotificationsEnabled()) {
+            return Result.failure(workDataOf(RESEND_BLOCKED_KEY to true))
+        }
+        // Never suppress birthday reminders just because Contacts is temporarily unavailable.
+        runCatching { ContactSync.synchronize(appContext) }
         refreshCalendarDates(appContext)
         val eventDao: EventDao = EventDatabase.getBirdayDatabase(appContext).eventDao()
         val allEvents: List<EventResult> = eventDao.getOrderedEventsStatic()
@@ -66,8 +81,8 @@ class EventWorker(context: Context, params: WorkerParameters) : Worker(context, 
         // Everything at once, or only the reminders of today or only the additional ones
         val part = inputData.getString(CHECK_PART_KEY)
             ?.let { name -> CheckPart.entries.firstOrNull { it.name == name } } ?: CheckPart.ALL
-        val sendMain = part != CheckPart.ADDITIONAL
-        val sendAdditional = part != CheckPart.MAIN
+        val sendMain = resendToday || part != CheckPart.ADDITIONAL
+        val sendAdditional = !resendToday && part != CheckPart.MAIN
         val additionalNotificationDays =
             sharedPrefs.getStringSet("multi_additional_notification", setOf())
         val surnameFirst = sharedPrefs.getBoolean("surname_first", false)
@@ -77,7 +92,7 @@ class EventWorker(context: Context, params: WorkerParameters) : Worker(context, 
         val angryBird = sharedPrefs.getBoolean("angry_bird", false)
         val groupNotification = sharedPrefs.getBoolean("grouped_notifications", true)
         val loopAvd = sharedPrefs.getBoolean("loop_avd", true)
-        val milestoneNotification = daysMilestonesEnabled(applicationContext)
+        val milestoneNotification = !resendToday && daysMilestonesEnabled(applicationContext)
         val weekendReminder = sharedPrefs.getBoolean("weekend_reminder", false)
         val today = LocalDate.now()
 
@@ -115,7 +130,8 @@ class EventWorker(context: Context, params: WorkerParameters) : Worker(context, 
                 }
 
                 // Fill the list of events happening today
-                if (sendMain && event.nextDate!!.isEqual(today)) {
+                if (sendMain && event.nextDate?.isEqual(today) == true &&
+                    (!resendToday || event.type == EventCode.BIRTHDAY.name)) {
                     // Favorite = null means that the event is ignored
                     if (onlyFavoritesNotification && event.favorite == false || event.favorite == null) continue
                     actual.add(event)
@@ -166,7 +182,7 @@ class EventWorker(context: Context, params: WorkerParameters) : Worker(context, 
                     for (e in actual) {
                         sendNotification(
                             listOf(e),
-                            actual.indexOf(e) + anticipated.size,
+                            -e.id, // Stable across scheduled and manually resent reminders.
                             surnameFirst,
                             hideImage,
                             false,
@@ -178,9 +194,16 @@ class EventWorker(context: Context, params: WorkerParameters) : Worker(context, 
             }
 
             // The user's own birthday, from the card in the settings, at the same hour as the rest
+            var ownBirthday = false
             if (sendMain) getUserBirthday(appContext)?.let { (name, birthday) ->
-                if (isUserBirthday(birthday))
+                if (isUserBirthday(birthday)) {
                     sendUserBirthdayNotification(name, angryBird, disableAnimations = !loopAvd, hideImage)
+                    ownBirthday = true
+                }
+            }
+            if (resendToday) {
+                // One-shot only: never enqueue another daily check or send early/milestone reminders.
+                return Result.success(workDataOf(RESEND_COUNT_KEY to (actual.size + if (ownBirthday) 1 else 0)))
             }
 
             // Milestones get their own notifications, sent exactly like the birthdays
@@ -240,7 +263,7 @@ class EventWorker(context: Context, params: WorkerParameters) : Worker(context, 
             // The next check, tomorrow at the same time on the clock
             enqueueCheck(applicationContext, part)
         } catch (_: Exception) {
-            return Result.retry()
+            return if (resendToday) Result.failure() else Result.retry()
         }
 
         return Result.success()
@@ -294,6 +317,7 @@ class EventWorker(context: Context, params: WorkerParameters) : Worker(context, 
             // Intent that will fire when the user taps the notification (dismiss when angryBird is disabled)
             .setContentIntent(pendingIntent)
             .setAutoCancel(!angryBird)
+            .setOnlyAlertOnce(true)
             .setOngoing(angryBird)
 
         // When the bird is angry, the notification can only be dismissed using an action
@@ -334,8 +358,16 @@ class EventWorker(context: Context, params: WorkerParameters) : Worker(context, 
             var bitmap: Bitmap? = null
             // Check if any event has an image
             for (event in nextEvents) {
-                if (event.image != null)
-                    bitmap = byteArrayToBitmap(event.image)
+                val cached = event.image?.takeIf { it.isNotEmpty() }?.let {
+                    BitmapFactory.decodeByteArray(it, 0, it.size)
+                }
+                bitmap = if (event.contactLinked && !event.photoOverride &&
+                    event.contactLookupUri != null && ContactSync.hasPermission(applicationContext)) {
+                    // A successful null means the contact no longer has a photo: don't resurrect it.
+                    runCatching {
+                        readContactPhoto(applicationContext.contentResolver, Uri.parse(event.contactLookupUri))
+                    }.getOrElse { cached }
+                } else cached
                 if (bitmap != null) break
             }
             // If an image was found, set the appropriate style
@@ -384,6 +416,7 @@ class EventWorker(context: Context, params: WorkerParameters) : Worker(context, 
             .setContentText(text)
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
         if (!hideImage) loadUserImage(applicationContext)?.let { builder.setLargeIcon(getCircularBitmap(it)) }
         with(NotificationManagerCompat.from(applicationContext)) {
             if (ActivityCompat.checkSelfPermission(

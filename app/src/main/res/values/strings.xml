@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name" translatable="false">Birday</string>
+    <string name="app_name" translatable="false">Birday HD</string>
     <string name="app_welcome">Welcome to Birday</string>
     <string name="app_name_extended">Birday - Event Manager</string>
     <string name="leave_review_title">Review Birday</string>
@@ -267,7 +267,7 @@
     <!-- Notifications -->
     <string name="events_notification_channel">Event Reminder</string>
     <string name="events_channel_description">Reminders about the upcoming events from Birday</string>
-    <string name="notification_title">Birday Reminder</string>
+    <string name="notification_title">Birday HD Reminder</string>
     <string name="notification_description_part_1">Today\'s events are</string>
     <string name="notification_description_part_2">Have a great day!</string>
     <string name="additional_notification_text">Upcoming events!</string>
@@ -448,4 +448,23 @@
     <string name="edge_blur">Edge blur</string>
     <string name="edge_blur_description_on">Content softly dissolves as it scrolls under the navbar</string>
     <string name="edge_blur_description_off">Content scrolls under the navbar with no blur</string>
+    <string name="hd_resend_today">Resend today’s birthday notifications</string>
+    <string name="hd_resend_today_summary">Restore dismissed reminders for birthdays today.</string>
+    <string name="hd_resend_none">No birthday reminders are due today.</string>
+    <string name="hd_resend_success">Today’s birthday reminders have been restored.</string>
+    <string name="hd_resend_blocked">Notifications are disabled. Enable Birday HD notifications in Android settings.</string>
+    <string name="hd_resend_failed">Unable to resend reminders. Please try again.</string>
+    <string name="hd_sync_now">Sync contacts now</string>
+    <string name="hd_sync_now_summary">Refresh linked names, birthdays and contact photos.</string>
+    <string name="hd_sync_success">Contacts synced: %1$d added, %2$d updated, %3$d unlinked.</string>
+    <string name="hd_sync_failed">Unable to sync contacts. Existing events were kept.</string>
+    <string name="hd_link_legacy">Link older imported birthdays</string>
+    <string name="hd_link_legacy_summary">Repair unlinked birthdays from an older Birday backup.</string>
+    <string name="hd_link_legacy_confirm">Link uniquely matching names and birthday month/day to Contacts? The contact date and photo will replace the stored date and photo. Notes and favorites are preserved. Ambiguous matches are left untouched. Only proceed if these are birthdays originally imported from Contacts.</string>
+    <string name="hd_auto_add">Automatically add new contact events</string>
+    <string name="hd_auto_add_on">Find new contact events and keep linked events up to date.</string>
+    <string name="hd_auto_add_off">Keep existing linked events up to date without automatically adding new ones.</string>
+    <string name="hd_use_contact_photo">Use current contact photo</string>
+    <string name="hd_use_contact_photo_summary">Replace the custom photo with the current Android Contacts photo.</string>
+    <string name="hd_unlinked">Contact link unavailable. The saved birthday is preserved.</string>
 </resources>

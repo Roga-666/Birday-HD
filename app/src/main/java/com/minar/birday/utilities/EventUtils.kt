@@ -39,7 +39,13 @@ fun resultToEvent(eventResult: EventResult) = Event(
     yearMatter = eventResult.yearMatter,
     notes = eventResult.notes,
     image = eventResult.image,
-    calendar = eventResult.calendar
+    calendar = eventResult.calendar,
+    nextDateOverride = eventResult.nextDateOverride,
+    contactSource = eventResult.contactSource,
+    contactLookupUri = eventResult.contactLookupUri,
+    contactEventId = eventResult.contactEventId,
+    contactLinked = eventResult.contactLinked,
+    photoOverride = eventResult.photoOverride,
 )
 
 // Transform an event in a result event
@@ -54,7 +60,13 @@ fun eventToResult(event: Event) = EventResult(
     yearMatter = event.yearMatter,
     notes = event.notes,
     image = event.image,
-    calendar = event.calendar
+    calendar = event.calendar,
+    nextDateOverride = event.nextDateOverride,
+    contactSource = event.contactSource,
+    contactLookupUri = event.contactLookupUri,
+    contactEventId = event.contactEventId,
+    contactLinked = event.contactLinked,
+    photoOverride = event.photoOverride,
 )
 
 // Simply returns the next date for a given date

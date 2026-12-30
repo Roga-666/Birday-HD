@@ -11,6 +11,22 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.app.ActivityCompat
 import androidx.core.content.edit
 import androidx.fragment.app.activityViewModels
+import androidx.lifecycle.lifecycleScope
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkInfo
+import androidx.work.workDataOf
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.minar.birday.persistence.ContactSync
+import com.minar.birday.utilities.refreshCalendarDates
+import com.minar.birday.workers.EventWorker
+import com.minar.birday.workers.RESEND_TODAY_KEY
+import com.minar.birday.workers.RESEND_COUNT_KEY
+import com.minar.birday.workers.RESEND_BLOCKED_KEY
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.navigation.NavController
 import androidx.navigation.fragment.findNavController
 import androidx.preference.MultiSelectListPreference
@@ -35,6 +51,42 @@ class SettingsFragment : PreferenceFragmentCompat(), OnSharedPreferenceChangeLis
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         setPreferencesFromResource(R.xml.preferences, rootKey)
+
+        findPreference<Preference>("resend_today")?.setOnPreferenceClickListener { preference ->
+            val act = requireActivity() as MainActivity
+            val manager = WorkManager.getInstance(act)
+            val request = OneTimeWorkRequestBuilder<EventWorker>()
+                .setInputData(workDataOf(RESEND_TODAY_KEY to true))
+                .build()
+            preference.isEnabled = false
+            manager.enqueueUniqueWork("resend_birthdays_today", ExistingWorkPolicy.REPLACE, request)
+            manager.getWorkInfoByIdLiveData(request.id).observe(this) { info ->
+                if (info?.state?.isFinished == true) {
+                    preference.isEnabled = true
+                    val message = when {
+                        info.state == WorkInfo.State.SUCCEEDED && info.outputData.getInt(RESEND_COUNT_KEY, 0) == 0 -> R.string.hd_resend_none
+                        info.state == WorkInfo.State.SUCCEEDED -> R.string.hd_resend_success
+                        info.outputData.getBoolean(RESEND_BLOCKED_KEY, false) -> R.string.hd_resend_blocked
+                        else -> R.string.hd_resend_failed
+                    }
+                    act.showSnackbar(getString(message))
+                }
+            }
+            true
+        }
+        findPreference<Preference>("sync_contacts_now")?.setOnPreferenceClickListener {
+            synchronizeContacts(it, adoptLegacy = false)
+            true
+        }
+        findPreference<Preference>("link_legacy_contacts")?.setOnPreferenceClickListener { preference ->
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.hd_link_legacy)
+                .setMessage(R.string.hd_link_legacy_confirm)
+                .setPositiveButton(android.R.string.ok) { _, _ -> synchronizeContacts(preference, adoptLegacy = true) }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+            true
+        }
 
         // Applied live, no restart needed
         findPreference<SwitchPreferenceCompat>("hide_scroll")?.setOnPreferenceChangeListener { _, value ->
@@ -70,6 +122,27 @@ class SettingsFragment : PreferenceFragmentCompat(), OnSharedPreferenceChangeLis
                     getString(R.string.additional_notification_description)
                 )
             }
+    }
+
+    private fun synchronizeContacts(preference: Preference, adoptLegacy: Boolean) {
+        val act = requireActivity() as MainActivity
+        if (!ContactSync.hasPermission(act)) {
+            act.askContactsPermission(102)
+            return
+        }
+        preference.isEnabled = false
+        lifecycleScope.launch {
+            val report = withContext(Dispatchers.IO) {
+                runCatching {
+                    ContactSync.synchronize(act, addNew = if (adoptLegacy) false else null, adoptLegacy = adoptLegacy)
+                        .also { refreshCalendarDates(act) }
+                }.getOrNull()
+            }
+            preference.isEnabled = true
+            if (!isAdded) return@launch
+            act.showSnackbar(if (report == null) getString(R.string.hd_sync_failed)
+            else getString(R.string.hd_sync_success, report.added, report.updated, report.unlinked))
+        }
     }
 
     override fun onResume() {

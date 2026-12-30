@@ -18,6 +18,12 @@
             android:layout="@layout/time_picker_row"
             android:selectable="true" />
 
+        <Preference
+            android:key="resend_today"
+            android:title="@string/hd_resend_today"
+            android:summary="@string/hd_resend_today_summary"
+            app:iconSpaceReserved="false" />
+
         <MultiSelectListPreference
             android:defaultValue="@array/additionalNotificationDefaultValues"
             android:entries="@array/additionalNotification"
@@ -219,13 +225,25 @@
             android:layout="@layout/calendar_import_row"
             android:selectable="true" />
 
-        <!-- Auto import on each start -->
+        <Preference
+            android:key="sync_contacts_now"
+            android:title="@string/hd_sync_now"
+            android:summary="@string/hd_sync_now_summary"
+            app:iconSpaceReserved="false" />
+
+        <Preference
+            android:key="link_legacy_contacts"
+            android:title="@string/hd_link_legacy"
+            android:summary="@string/hd_link_legacy_summary"
+            app:iconSpaceReserved="false" />
+
+        <!-- Linked events always sync; this preference controls importing new events. -->
         <SwitchPreferenceCompat
-            android:defaultValue="false"
+            android:defaultValue="true"
             android:key="auto_import"
-            android:summaryOff="@string/launch_auto_import_description_off"
-            android:summaryOn="@string/launch_auto_import_description_on"
-            android:title="@string/launch_auto_import_title"
+            android:summaryOff="@string/hd_auto_add_off"
+            android:summaryOn="@string/hd_auto_add_on"
+            android:title="@string/hd_auto_add"
             android:widgetLayout="@layout/preference_switch_widget"
             app:iconSpaceReserved="false" />
 

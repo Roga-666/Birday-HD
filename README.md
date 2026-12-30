@@ -1,3 +1,5 @@
+> **Birday HD** — Independent GPLv3 fork. See [HD changes and build instructions](README-HD.md). Original upstream documentation and credits follow.
+
 # Birday
 
 An open source app to remember birthdays and events without having to rely on apps like Facebook or Google Calendar or set alarms manually.

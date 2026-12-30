@@ -7,6 +7,7 @@ import androidx.preference.PreferenceManager
 import com.minar.birday.model.Event
 import com.minar.birday.model.EventResult
 import com.minar.birday.model.Stat
+import com.minar.birday.persistence.ContactSync
 import com.minar.birday.persistence.EventDao
 import com.minar.birday.persistence.EventDatabase
 import com.minar.birday.utilities.StatsGenerator
@@ -93,10 +94,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun insertAll(events: List<Event>) = viewModelScope.launch(Dispatchers.IO) {
+        val linked = events.filter { it.contactSource.isNotEmpty() }
+        if (linked.isNotEmpty()) ContactSync.importSelected(getApplication(), linked)
+        val independent = events.filter { it.contactSource.isEmpty() }
         val replaceOnConflict = sharedPrefs.getBoolean("replace_on_conflict", true)
         if (replaceOnConflict)
-            eventDao.insertAllEventReplace(events) else eventDao.insertAllEventIgnore(events)
+            eventDao.insertAllEventReplace(independent) else eventDao.insertAllEventIgnore(independent)
         refreshCalendarDates(getApplication())
+    }
+
+    fun restoreContactPhoto(id: Int) = viewModelScope.launch(Dispatchers.IO) {
+        eventDao.resetPhotoOverride(id)
+        runCatching { ContactSync.synchronize(getApplication(), addNew = false) }
     }
 
     fun delete(event: Event) = viewModelScope.launch(Dispatchers.IO) {

@@ -15,11 +15,11 @@ configure<com.android.build.api.dsl.ApplicationExtension>  {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.minar.birday"
+        applicationId = "com.roga.birdayhd"
         targetSdk = 37
         minSdk = 26
-        versionCode = 39
-        versionName = "5.0.0"
+        versionCode = 1
+        versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -30,7 +30,7 @@ configure<com.android.build.api.dsl.ApplicationExtension>  {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
         debug {
-            applicationIdSuffix = ".debug"
+            // Use the same application ID for local test APKs; signing still distinguishes builds.
         }
     }
 

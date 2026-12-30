@@ -48,6 +48,19 @@ interface EventDao {
     @Query("SELECT * FROM Event")
     fun getEvents(): LiveData<List<Event>>
 
+    @Query("SELECT * FROM Event")
+    fun getEventsStatic(): List<Event>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    fun insertSyncedEvent(event: Event): Long
+
+    @Update(onConflict = OnConflictStrategy.ABORT)
+    fun updateSyncedEvent(event: Event)
+
+
+    @Query("UPDATE Event SET photoOverride = 0 WHERE id = :id AND contactSource != ''")
+    fun resetPhotoOverride(id: Int)
+
     @Query("SELECT COUNT(id) FROM Event")
     fun getEventsCount(): LiveData<Int>
 

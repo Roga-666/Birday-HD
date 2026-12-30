@@ -60,7 +60,7 @@ class WidgetMidnightReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        const val ACTION_MIDNIGHT_UPDATE = "com.minar.birday.action.WIDGET_MIDNIGHT_UPDATE"
+        const val ACTION_MIDNIGHT_UPDATE = "com.roga.birdayhd.action.WIDGET_MIDNIGHT_UPDATE"
         private const val ALARM_REQUEST_CODE = 9900
 
         private val ALL_PROVIDERS = listOf(

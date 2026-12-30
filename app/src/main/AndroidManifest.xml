@@ -99,7 +99,7 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="com.minar.birday.action.WIDGET_MIDNIGHT_UPDATE" />
+                <action android:name="com.roga.birdayhd.action.WIDGET_MIDNIGHT_UPDATE" />
             </intent-filter>
         </receiver>
 

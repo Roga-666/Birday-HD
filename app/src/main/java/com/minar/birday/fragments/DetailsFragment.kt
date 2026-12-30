@@ -4,6 +4,7 @@ import android.content.ComponentName
 import com.minar.birday.preferences.backup.IcsExporter
 import com.minar.birday.utilities.ICS_MIME_TYPE
 import android.Manifest
+import android.net.Uri
 import android.content.ContentUris
 import android.content.Intent
 import android.content.SharedPreferences
@@ -169,7 +170,17 @@ class DetailsFragment : Fragment() {
 
         // Spawn a contact button if a contact with the same name is found in the contacts (asynchronously)
         // If the contact was already found (e.g. view recreated), show the button immediately
-        if (foundContactId != null) {
+        if (event.contactSource.isNotEmpty()) {
+            if (event.contactLinked && event.contactLookupUri != null) {
+                contactButton.visibility = View.VISIBLE
+                contactButton.setOnClickListener {
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(event.contactLookupUri))) }
+                }
+            } else {
+                contactButton.visibility = View.VISIBLE
+                contactButton.setOnClickListener { act.showSnackbar(getString(R.string.hd_unlinked)) }
+            }
+        } else if (foundContactId != null) {
             contactButton.visibility = View.VISIBLE
             contactButton.setOnClickListener {
                 try {
@@ -302,6 +313,22 @@ class DetailsFragment : Fragment() {
             }
         }
 
+        // A custom photo remains in place until the user explicitly restores the live photo.
+        if (event.contactSource.isNotEmpty() && event.photoOverride) {
+            image.setOnLongClickListener {
+                MaterialAlertDialogBuilder(act)
+                    .setTitle(R.string.hd_use_contact_photo)
+                    .setMessage(R.string.hd_use_contact_photo_summary)
+                    .setPositiveButton(android.R.string.ok) { _, _ ->
+                        mainViewModel.restoreContactPhoto(event.id)
+                        findNavController().popBackStack()
+                    }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()
+                true
+            }
+        }
+
         // Setup quick actions and corresponding navigation
         deleteButton.setOnClickListener {
             act.vibrate()
@@ -349,7 +376,12 @@ class DetailsFragment : Fragment() {
                         favorite = event.favorite,
                         notes = note,
                         image = event.image,
-                        calendar = event.calendar
+                        calendar = event.calendar,
+                        contactSource = event.contactSource,
+                        contactLookupUri = event.contactLookupUri,
+                        contactEventId = event.contactEventId,
+                        contactLinked = event.contactLinked,
+                        photoOverride = event.photoOverride,
                     )
                     mainViewModel.update(tuple)
                     // Update locally (no livedata here)

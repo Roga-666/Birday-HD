@@ -334,42 +334,13 @@ class MainActivity : AppCompatActivity() {
         // Soften the content sliding under the navbar, when the user asked for it
         applyEdgeBlur(sharedPrefs.getBoolean("edge_blur", false))
 
-        // Auto import on launch
-        val autoImportEnabled = sharedPrefs.getBoolean("auto_import", false)
-        if (autoImportEnabled) {
-            val currentLaunchTime = System.currentTimeMillis()
-            val lastLaunch = sharedPrefs.getLong("last_launch", 0L)
-
-            // Only launch the auto import if 3 minutes are passed
-            if (lastLaunch + (3 * 60 * 1000) < currentLaunchTime) {
-                sharedPrefs.edit { putLong("last_launch", currentLaunchTime) }
-                thread {
-                    ContactsImporter(this, null)
-                        .importContacts(this, withDialog = false)
-                }
-            }
-
-            // Schedule periodic WorkManager job that checks weekly if an import is needed
-            try {
-                val importRequest = PeriodicWorkRequestBuilder<ImportContactsWorker>(
-                    7, TimeUnit.DAYS
-                ).build()
-
-                WorkManager.getInstance(this).enqueueUniquePeriodicWork(
-                    "import_contacts_periodic",
-                    ExistingPeriodicWorkPolicy.KEEP,
-                    importRequest
-                )
-            } catch (_: Exception) {
-                // ignore scheduling issues on older devices / vendors
-            }
-        } else {
-            // Cancel any previously scheduled import worker when disabled
-            try {
-                WorkManager.getInstance(this).cancelUniqueWork("import_contacts_periodic")
-            } catch (_: Exception) {
-            }
-        }
+        // Refresh contact-linked events on launch; periodic refresh also survives app inactivity.
+        val workManager = WorkManager.getInstance(this)
+        workManager.enqueueUniquePeriodicWork(
+            "import_contacts_periodic", ExistingPeriodicWorkPolicy.UPDATE,
+            PeriodicWorkRequestBuilder<ImportContactsWorker>(24, TimeUnit.HOURS).build()
+        )
+        queueContactSync()
 
         // Only the next events, without considering the search string, ordered
         mainViewModel.allEventsUnfiltered.observe(this)
@@ -382,6 +353,20 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, backHomeCallback)
         openEventFromIntent(intent)
         importIcsFromIntent(intent)
+    }
+
+    private fun queueContactSync() {
+        if (com.minar.birday.persistence.ContactSync.hasPermission(this)) {
+            WorkManager.getInstance(this).enqueueUniqueWork(
+                "contact_sync_now", androidx.work.ExistingWorkPolicy.KEEP,
+                androidx.work.OneTimeWorkRequestBuilder<ImportContactsWorker>().build()
+            )
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        queueContactSync()
     }
 
     override fun onNewIntent(intent: Intent) {

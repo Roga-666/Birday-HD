@@ -7,7 +7,9 @@ data class ImportedEvent(
     val eventDate: String,
     val image: ByteArray? = null,
     val eventType: String = EventCode.BIRTHDAY.name,
-    val customLabel: String? = null
+    val customLabel: String? = null,
+    val lookupUri: String? = null,
+    val rowId: Long? = null
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true

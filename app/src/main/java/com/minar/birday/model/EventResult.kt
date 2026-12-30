@@ -16,6 +16,12 @@ data class EventResult (
     val image: ByteArray? = null,
     val calendar: String? = null,
     val nextDateOverride: LocalDate? = null,
+    // Empty source denotes a manually created or legacy unlinked event.
+    val contactSource: String = "",
+    val contactLookupUri: String? = null,
+    val contactEventId: Long? = null,
+    val contactLinked: Boolean = false,
+    val photoOverride: Boolean = false,
 ): Serializable {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -31,6 +37,9 @@ data class EventResult (
         if (originalDate != other.originalDate) return false
         if (!image.contentEquals(other.image)) return false
         if (calendar != other.calendar) return false
+        if (contactSource != other.contactSource || contactLookupUri != other.contactLookupUri ||
+            contactEventId != other.contactEventId || contactLinked != other.contactLinked ||
+            photoOverride != other.photoOverride) return false
 
         return true
     }
@@ -47,6 +56,11 @@ data class EventResult (
         result = 31 * result + (notes?.hashCode() ?: 0)
         result = 31 * result + (image?.contentHashCode() ?: 0)
         result = 31 * result + (calendar?.hashCode() ?: 0)
+        result = 31 * result + contactSource.hashCode()
+        result = 31 * result + (contactLookupUri?.hashCode() ?: 0)
+        result = 31 * result + (contactEventId?.hashCode() ?: 0)
+        result = 31 * result + contactLinked.hashCode()
+        result = 31 * result + photoOverride.hashCode()
         return result
     }
 }

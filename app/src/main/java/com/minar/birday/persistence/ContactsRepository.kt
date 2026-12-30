@@ -4,10 +4,7 @@ import android.Manifest
 import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Context
-import android.graphics.BitmapFactory
-import android.media.ThumbnailUtils
 import android.provider.ContactsContract
-import android.util.Log
 import androidx.annotation.RequiresPermission
 import androidx.core.database.getStringOrNull
 import androidx.preference.PreferenceManager
@@ -15,8 +12,6 @@ import com.minar.birday.model.ContactInfo
 import com.minar.birday.model.Event
 import com.minar.birday.model.EventCode
 import com.minar.birday.model.ImportedEvent
-import com.minar.birday.utilities.bitmapToByteArray
-import com.minar.birday.utilities.getBitmapSquareSize
 import java.time.LocalDate
 
 
@@ -33,13 +28,42 @@ class ContactsRepository {
 
     @RequiresPermission(Manifest.permission.READ_CONTACTS)
     private fun getContactEvents(resolver: ContentResolver, fullName: Boolean): List<ImportedEvent> {
-        return queryContacts(resolver, fullName).asSequence()
-            .flatMap { getEventsForContact(it, resolver) }
-            .toList()
+        val contacts = queryContacts(resolver, fullName, includeImages = false).associateBy { it.id }
+        val events = mutableListOf<ImportedEvent>()
+        val lookupAndImage = mutableMapOf<String, Pair<String?, ByteArray?>>()
+        val cursor = requireNotNull(resolver.query(
+            ContactsContract.Data.CONTENT_URI,
+            arrayOf(ContactsContract.Data.CONTACT_ID, ContactsContract.CommonDataKinds.Event.DATA,
+                ContactsContract.CommonDataKinds.Event.TYPE, ContactsContract.CommonDataKinds.Event.LABEL,
+                ContactsContract.Data._ID),
+            ContactsContract.Data.MIMETYPE + " = ?",
+            arrayOf(ContactsContract.CommonDataKinds.Event.CONTENT_ITEM_TYPE), null
+        )) { "Contact events provider unavailable" }
+        cursor.use {
+            while (it.moveToNext()) {
+                val id = it.getString(0)
+                val contact = contacts[id] ?: continue
+                val date = it.getString(1) ?: continue
+                val type = when (it.getInt(2)) {
+                    ContactsContract.CommonDataKinds.Event.TYPE_ANNIVERSARY -> EventCode.ANNIVERSARY
+                    ContactsContract.CommonDataKinds.Event.TYPE_BIRTHDAY -> EventCode.BIRTHDAY
+                    else -> EventCode.OTHER
+                }
+                val (lookup, photo) = lookupAndImage.getOrPut(id) {
+                    val uri = ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, id.toLong())
+                    val link = ContactsContract.Contacts.getLookupUri(resolver, uri)
+                    link?.toString() to link?.let { u -> contactThumbnail(resolver, u) }
+                }
+                events.add(ImportedEvent(id, contact.fullName, date, photo, type.name,
+                    if (it.getInt(2) == ContactsContract.CommonDataKinds.Event.TYPE_CUSTOM) it.getString(3) else null,
+                    lookup, it.getLong(4)))
+            }
+        }
+        return events
     }
 
     @RequiresPermission(Manifest.permission.READ_CONTACTS)
-    fun queryContacts(resolver: ContentResolver, fullName: Boolean = true): List<ContactInfo> {
+    fun queryContacts(resolver: ContentResolver, fullName: Boolean = true, includeImages: Boolean = true): List<ContactInfo> {
         val contactsInfo = mutableListOf<ContactInfo>()
         val idsSet = mutableSetOf<String>() // For faster lookup, keep them in sync
 
@@ -56,10 +80,12 @@ class ContactsRepository {
             ),
             ContactsContract.Data.MIMETYPE + " = ?",
             arrayOf(ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE),
-            null
+            ContactsContract.Data.IS_SUPER_PRIMARY + " DESC, " + ContactsContract.Data.IS_PRIMARY + " DESC"
         )
 
-        if (cursor != null && cursor.count > 0) {
+        requireNotNull(cursor) { "Contacts provider unavailable" }
+        cursor.use {
+        if (cursor.count > 0) {
             // For each contact, get the image and the data
             while (cursor.moveToNext()) {
                 val idValue =
@@ -96,28 +122,9 @@ class ContactsRepository {
                     (if (fullName) "$lastName $suffix" else lastName)
                         .replace(',', ' ').trim()
 
-                // Get the image, if any, and convert it to byte array
-                val imageStream = ContactsContract.Contacts.openContactPhotoInputStream(
-                    resolver,
-                    ContentUris.withAppendedId(
-                        ContactsContract.Contacts.CONTENT_URI,
-                        id.toLong()
-                    )
-                )
-                val bitmap = BitmapFactory.decodeStream(imageStream)
-                var image: ByteArray? = null
-                if (bitmap != null) {
-                    // Check if the image is too big and resize it to a square if needed
-                    var dimension = getBitmapSquareSize(bitmap)
-                    if (dimension > 450) dimension = 450
-                    val resizedBitmap = ThumbnailUtils.extractThumbnail(
-                        bitmap,
-                        dimension,
-                        dimension,
-                        ThumbnailUtils.OPTIONS_RECYCLE_INPUT,
-                    )
-                    image = bitmapToByteArray(resizedBitmap)
-                }
+                val image = if (includeImages) contactThumbnail(resolver, ContentUris.withAppendedId(
+                    ContactsContract.Contacts.CONTENT_URI, id.toLong()
+                )) else null
 
                 val contactInfo = ContactInfo(
                     id = id,
@@ -128,67 +135,12 @@ class ContactsRepository {
                 contactsInfo.add(contactInfo)
                 idsSet.add(id) // For faster lookup
 
-                Log.d("import", "birday name is: ${contactInfo.fullName} for id $id")
+
             }
         }
 
-        cursor?.close()
+        }
         return contactsInfo
-    }
-
-    private fun getEventsForContact(
-        contactInfo: ContactInfo,
-        resolver: ContentResolver
-    ): List<ImportedEvent> {
-        // Retrieve the events for the current contact
-        val eventCursor = resolver.query(
-            ContactsContract.Data.CONTENT_URI,
-            arrayOf(
-                ContactsContract.CommonDataKinds.Event.DATA,
-                ContactsContract.CommonDataKinds.Event.TYPE,
-                ContactsContract.CommonDataKinds.Event.LABEL
-            ),
-            ContactsContract.Data.CONTACT_ID + " = " + contactInfo.id + " AND " +
-                    ContactsContract.Data.MIMETYPE + " = '" +
-                    ContactsContract.CommonDataKinds.Event.CONTENT_ITEM_TYPE + "'",
-            null,
-            null
-        )
-
-        val events = mutableListOf<ImportedEvent>()
-
-        if (eventCursor != null && eventCursor.count > 0) {
-            while (eventCursor.moveToNext()) {
-                // Using an object model to store the information:
-                // 0 is custom event type, 1 is anniversary, 2 is other, 3 is birthday
-                val birthday: String = eventCursor.getString(0)
-                val eventTypeNumber = eventCursor.getInt(1)
-                lateinit var eventType: EventCode
-                var eventCustomLabel: String? = null
-                when (eventTypeNumber) {
-                    0 -> {
-                        eventType = EventCode.OTHER
-                        eventCustomLabel = eventCursor.getString(2)
-                    }
-                    1 -> eventType = EventCode.ANNIVERSARY
-                    2 -> eventType = EventCode.OTHER
-                    else -> eventType = EventCode.BIRTHDAY
-                }
-
-                events += ImportedEvent(
-                    contactInfo.id,
-                    contactInfo.fullName,
-                    birthday,
-                    contactInfo.image,
-                    eventType.name,
-                    eventCustomLabel
-                )
-            }
-        }
-
-        eventCursor?.close()
-
-        return events
     }
 
     @RequiresPermission(Manifest.permission.READ_CONTACTS)
@@ -206,7 +158,7 @@ class ContactsRepository {
                 // Missing year, simply don't consider the year exactly like the contacts app does
                 var parseDate = contact.eventDate
                 if (parseDate.length < 8) {
-                    parseDate = contact.eventDate.replaceFirst("-", "1970")
+                    parseDate = "2000-" + contact.eventDate.trimStart('-')
                     countYear = false
                 }
 
@@ -218,12 +170,18 @@ class ContactsRepository {
                     yearMatter = countYear,
                     type = contact.eventType,
                     image = contact.image,
-                    notes = notes
+                    notes = notes,
+                    contactSource = if (contact.lookupUri != null && contact.rowId != null)
+                        "${contact.lookupUri}#${contact.rowId}" else "",
+                    contactLookupUri = contact.lookupUri,
+                    contactEventId = contact.rowId,
+                    contactLinked = contact.lookupUri != null && contact.rowId != null,
                 )
             } catch (_: Exception) {
                 null
             }
         }
+        .distinctBy { listOf(it.contactLookupUri, it.type, it.originalDate, it.yearMatter) }
     }
 
     @RequiresPermission(Manifest.permission.READ_CONTACTS)
@@ -246,7 +204,11 @@ class ContactsRepository {
         cursor?.use {
             if (it.moveToFirst()) {
                 val idIndex = it.getColumnIndex(ContactsContract.CommonDataKinds.StructuredName.CONTACT_ID)
-                if (idIndex >= 0) return it.getString(idIndex)
+                if (idIndex >= 0) {
+                    val ids = mutableSetOf(it.getString(idIndex))
+                    while (it.moveToNext()) ids.add(it.getString(idIndex))
+                    return ids.singleOrNull()
+                }
             }
         }
         return null

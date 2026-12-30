@@ -59,6 +59,7 @@ class InsertEventBottomSheet(
     private lateinit var pickImageLauncher: ActivityResultLauncher<PickVisualMediaRequest>
     private lateinit var cropImageLauncher: ActivityResultLauncher<Uri>
     private var imageChosen = false
+    private var photoChanged = false
     private val viewModel: InsertEventViewModel by viewModels()
 
     override fun onCreateView(
@@ -79,6 +80,7 @@ class InsertEventBottomSheet(
         cropImageLauncher = registerForActivityResult(ImageCropContract()) { croppedUri ->
             if (croppedUri != null) {
                 imageChosen = true
+                photoChanged = true
                 setImage(croppedUri)
             }
         }
@@ -191,8 +193,13 @@ class InsertEventBottomSheet(
                 surname = surnameValue.smartFixName(),
                 favorite = event.favorite,
                 notes = event.notes,
-                image = image,
-                calendar = calendarValue
+                image = if (photoChanged) image else event.image,
+                calendar = calendarValue,
+                contactSource = event.contactSource,
+                contactLookupUri = event.contactLookupUri,
+                contactEventId = event.contactEventId,
+                contactLinked = event.contactLinked,
+                photoOverride = event.photoOverride || photoChanged,
             ) else
                 Event(
                     id = 0,
