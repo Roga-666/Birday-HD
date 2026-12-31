@@ -74,14 +74,15 @@ jobs:
           secret = json.loads(os.environ["SIGNING_SECRET"])
           directory = pathlib.Path(os.environ["SIGNING_DIR"])
           (directory / "key.p12").write_bytes(base64.b64decode(secret["keystore"], validate=True))
-          (directory / "password.txt").write_text(secret["password"] + "\n")
+          (directory / "store-password.txt").write_text(secret["password"] + "\n")
+          (directory / "key-password.txt").write_text(secret["password"] + "\n")
           PY
           tool_dir=$(dirname "$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)")
           test -x "$tool_dir/apksigner"
           mkdir -p release
           "$tool_dir/zipalign" -P 16 -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$keys/aligned.apk"
           apk="release/Birday-HD-${RELEASE_VERSION}.apk"
-          "$tool_dir/apksigner" sign --ks "$keys/key.p12" --ks-type PKCS12 --ks-key-alias birday-hd --ks-pass "file:$keys/password.txt" --key-pass "file:$keys/password.txt" --out "$apk" "$keys/aligned.apk"
+          "$tool_dir/apksigner" sign --ks "$keys/key.p12" --ks-type PKCS12 --ks-key-alias birday-hd --ks-pass "file:$keys/store-password.txt" --key-pass "file:$keys/key-password.txt" --out "$apk" "$keys/aligned.apk"
           "$tool_dir/apksigner" verify --verbose --print-certs "$apk" | tee "$keys/verify.txt"
           grep -qi '201bbffc83ba35e4dde224f1ff7b4a4e676d687d7ce8263e1cc22f6a70690da8' "$keys/verify.txt"
           "$tool_dir/aapt" dump badging "$apk" > "$keys/package.txt"
