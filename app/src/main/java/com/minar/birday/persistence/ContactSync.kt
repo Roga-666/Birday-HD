@@ -24,18 +24,31 @@ object ContactSync {
 
     @Synchronized
     fun synchronize(context: Context, addNew: Boolean? = null, adoptLegacy: Boolean = false): Report {
-        if (!hasPermission(context)) return Report()
-        val snapshot = ContactsRepository().getEventsFromContacts(
-            context.contentResolver, ContactsRepository.useFullName(context)
-        ).filter { it.contactSource.isNotEmpty() }
-        val autoAdd = addNew ?: PreferenceManager.getDefaultSharedPreferences(context)
-            .getBoolean("auto_import", true)
-        return reconcile(context, snapshot, fullSnapshot = true, addNew = autoAdd, adoptLegacy = adoptLegacy)
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS)
+            != PackageManager.PERMISSION_GRANTED) return Report()
+        return try {
+            val snapshot = ContactsRepository().getEventsFromContacts(
+                context.contentResolver, ContactsRepository.useFullName(context)
+            ).filter { it.contactSource.isNotEmpty() }
+            if (!hasPermission(context)) return Report()
+            val autoAdd = addNew ?: PreferenceManager.getDefaultSharedPreferences(context)
+                .getBoolean("auto_import", true)
+            reconcile(context, snapshot, fullSnapshot = true, addNew = autoAdd, adoptLegacy = adoptLegacy)
+        } catch (_: SecurityException) {
+            // Permission can be revoked during the read or lookup; retain the cached events.
+            // An exception during reconciliation rolls back its database transaction.
+            Report()
+        }
     }
 
     @Synchronized
     fun importSelected(context: Context, events: List<Event>) {
-        reconcile(context, events.filter { it.contactSource.isNotEmpty() }, false, true, false)
+        if (!hasPermission(context)) return
+        try {
+            reconcile(context, events.filter { it.contactSource.isNotEmpty() }, false, true, false)
+        } catch (_: SecurityException) {
+            // Leave cached events untouched when Contacts access is revoked.
+        }
     }
 
     private fun reconcile(
